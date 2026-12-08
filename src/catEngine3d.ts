@@ -508,6 +508,31 @@ export class KuroCatEngine3D {
   public showKeyBubbles = true;
   public privacyMode = false;
 
+  // ---- 音频律动踩点（Rust 侧系统音频电平 → 点头摇尾） ----
+  private audioLevel = 0;         // 当前采样的瞬时电平 0..1
+  private audioSmooth = 0;        // 平滑后的持续能量 0..1
+  private audioBeatEnv = 0;       // 拍点包络：快起慢落，连续无跳变
+  private audioBeatPhase = 0;     // 连续摇摆相位（速度随能量变化，无机械抖频）
+  private audioLastAt = -1000;
+  private deskVisible = true;
+
+  /** 由 main.ts 在收到 kuro-audio-beat 时调用；level 0..1，beat 表示这一帧是拍点 */
+  public setAudioPulse(level: number, beat: boolean): void {
+    this.audioLevel = clamp(Number(level) || 0, 0, 1);
+    // 拍点只负责“重新点燃包络”，不产生瞬移到 1 的硬跳：包络在 update 里连续推进。
+    // 连续两次 beat 之间包络保持高位，音乐停下来后自然衰减到 0。
+    if (beat) this.audioBeatEnv = Math.max(this.audioBeatEnv, 0.92);
+    this.audioLastAt = this.elapsed;
+  }
+
+  /** 伙伴猫窗口用：只画猫，不画键鼠台面 */
+  public setDeskVisible(visible: boolean): void {
+    this.deskVisible = visible;
+    this.desk.boardGroup.visible = visible;
+    this.desk.mouseGroup.visible = visible;
+    this.desk.deskGroup.visible = visible;
+  }
+
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -1541,7 +1566,14 @@ export class KuroCatEngine3D {
       HEAD_CY * (1 - this.bend.squash * sHead),
       this.bend.z * wHead,
     );
-    this.headMount.rotation.set(this.headRot.pitch, this.headRot.yaw, this.headRot.roll, 'YXZ');
+    // 头部配饰必须跟随骨骼驱动的头部旋转，否则玩耍/走动时与猫头脱节穿模。
+    // 与 deformCatBody() 传给 shader 的 uHeadRot 保持一致。
+    this.headMount.rotation.set(
+      this.headRot.pitch + this.rig.head.rotation.x,
+      this.headRot.yaw + this.rig.head.rotation.y,
+      this.headRot.roll,
+      'YXZ',
+    );
 
     // 脖子位置：锚点（neckMount）永远跟着算，内置项圈只在可见时才摆
     const y = this.collarY - 0.18 * clamp(this.headRot.pitch + 0.06, 0, 0.45);
@@ -3197,6 +3229,19 @@ export class KuroCatEngine3D {
     this.elapsed += dt;
     const t = this.elapsed;
 
+    // 音频律动：电平平滑 + 拍点包络（快起慢落、全程连续，杜绝生硬跳变）
+    // 超过 0.45s 没新数据就当静音；能量和包络都用指数趋近，不会逐帧硬跳。
+    if (t - this.audioLastAt > 0.45) this.audioLevel = 0;
+    this.audioSmooth += (this.audioLevel - this.audioSmooth) * approach(6, dt);
+    const beatTarget = this.audioLevel > 0.012 ? this.audioSmooth : 0;
+    // 上升快（attack~14）、回落慢（release~2.6）：像点头被拍子带动，而不是被弹回。
+    const beatRate = beatTarget > this.audioBeatEnv ? 14 : 2.6;
+    this.audioBeatEnv += (beatTarget - this.audioBeatEnv) * approach(beatRate, dt);
+    if (this.audioBeatEnv < 0.002) this.audioBeatEnv = 0;
+    // 摇摆相位速度随能量平滑变化（轻音乐慢摇、重拍快摇），相位本身连续 → 无抖频感。
+    const beatSpeed = mix(3.4, 7.2, clamp(this.audioSmooth * 1.6, 0, 1));
+    this.audioBeatPhase += dt * beatSpeed * (0.35 + 0.65 * this.audioSmooth);
+
     // 1) Camera smooth 360° turntable framing (skip redundant lookAt matrix rebuild when static)
     const az = (this.sOrbitAz.step(this.orbitAzimuthTarget, dt) * Math.PI) / 180;
     const el = (this.sOrbitEl.step(this.orbitElevTarget, dt) * Math.PI) / 180;
@@ -3312,6 +3357,7 @@ export class KuroCatEngine3D {
 
     // 3) Keyboard & cordless mouse update
     const deskHopY = this.sDeskHop.step(0, dt);
+    if (!this.deskVisible) this.setDeskVisible(false);
     this.desk.update(dt, this.leftMouseDown, this.rightMouseDown, deskHopY, this.privacyClose);
 
     // 4) Spine lean, hunch, squash & breathing on continuous one-piece body
@@ -3336,17 +3382,20 @@ export class KuroCatEngine3D {
     const targetHunch = (typingActive
       ? 0.09 + 0.08 * this.excite
       : curious * 0.07 + (petActive ? -0.05 : 0)) + this.playSquash * 0.6;
+    // 音频律动：把拍点包络并进弹簧目标，让 body squash 全程由弹簧平滑驱动（不再逐帧 += 硬跳）。
+    const beatSquash = this.audioBeatEnv * 0.022 * (0.55 + 0.45 * Math.sin(this.audioBeatPhase - Math.PI / 2));
     const targetSquash =
       this.sleepAmt * 0.20 +
       (petActive ? 0.06 : 0) -
       curious * 0.04 +
       Math.sin(t * 2.0) * 0.014 +
-      this.playSquash;
+      this.playSquash +
+      beatSquash;
 
     this.bend.x = this.sShift.step(targetShift, dt);
     this.bend.z = this.sHunch.step(targetHunch, dt);
     this.bend.squash = this.sSquash.step(targetSquash, dt);
-    this.bend.bellySwell = this.sleepAmt * 0.095 + (typingActive ? 0.035 : 0);
+    this.bend.bellySwell = this.sleepAmt * 0.095 + (typingActive ? 0.035 : 0) + this.audioBeatEnv * 0.018;
 
     // 5) Head pose & silky eye tracking
     const gx = Math.tanh(this.cursorNdc.x * 1.45);
@@ -3403,6 +3452,17 @@ export class KuroCatEngine3D {
     this.headRot.yaw = this.sYaw.step(targetYaw, dt);
     this.headRot.roll = this.sRoll.step(targetRoll, dt) + wakeShake;
 
+    // 音频律动踩点：用连续相位驱动点头/歪头，幅度由平滑包络控制。
+    // 二次谐波(半速)叠加让顶头有“主拍+回弹”的弹性手感，而不是单一频率的机械抖动。
+    if (this.audioBeatEnv > 0.002) {
+      const env = this.audioBeatEnv;
+      const ph = this.audioBeatPhase;
+      const nod = Math.sin(ph) * 0.026 + Math.sin(ph * 0.5 + 0.4) * 0.010;
+      this.headRot.pitch += nod * env;
+      this.headRot.yaw += Math.sin(ph * 0.5 - 0.3) * 0.020 * env;
+      this.headRot.roll += (Math.sin(ph * 0.5 + 0.6) * 0.030 + Math.sin(ph) * 0.006) * env;
+    }
+
     // Deform one-piece body+head smoothly & sync headMount + optional collar!
     this.applyRig();
     this.deformCatBody();
@@ -3439,7 +3499,8 @@ export class KuroCatEngine3D {
       0.16 * curious -
       (petActive ? 0.15 : 0) -
       0.56 * cross -
-      0.10 * this.sleepAmt;
+      0.10 * this.sleepAmt +
+      this.audioBeatEnv * 0.10 * Math.sin(this.audioBeatPhase * 0.5 + 1.0); // 耳朵随拍轻颤
     const earState = this.sEars.step(earTarget, dt);
     const earFlick = act && act.kind === 'ear' ? Math.sin(actU * Math.PI * 2) * 0.22 : 0;
     for (const e of this.ears) {
@@ -3531,7 +3592,9 @@ export class KuroCatEngine3D {
 
     const swayRate = mix(1.0, 2.5, this.excite) * (1 - 0.75 * this.sleepAmt);
     this.tailPhase += dt * swayRate;
-    const tailSway = (1 - 0.7 * this.sleepAmt) * (1 + 0.42 * curious) + (act && act.kind === 'tail' ? 1.35 * actEnv : 0) + this.playTailWag;
+    // 音频律动：尾巴跟着同一相位轻摆，幅度随包络，和点头同拍不同相 → 整体像在打拍子。
+    const beatTail = this.audioBeatEnv * (0.22 + 0.30 * Math.sin(this.audioBeatPhase - 0.8));
+    const tailSway = (1 - 0.7 * this.sleepAmt) * (1 + 0.42 * curious) + (act && act.kind === 'tail' ? 1.35 * actEnv : 0) + this.playTailWag + beatTail;
     // 骨骼目标：越靠尾尖摆幅越大、相位越滞后 —— 软而有弹性，不是整条一起摆
     for (let b = 0; b < 3; b += 1) {
       const lag = b * 0.62;

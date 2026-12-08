@@ -16,6 +16,9 @@ mod shop_table;
 mod tray;
 mod updater;
 #[cfg(windows)]
+mod audio_beat;
+mod companion;
+#[cfg(windows)]
 mod win7_layered;
 #[cfg(windows)]
 mod windows_display;
@@ -686,6 +689,12 @@ fn preview_scale(app: AppHandle, scale: f64) {
 fn preview_key_sound(app: AppHandle, style: String) {
     let normalized = config::normalize_key_sound_style(&style);
     let _ = app.emit("kuro-keysound-preview", normalized);
+}
+
+/// 音频律动踩点开关（Windows 采样系统播放电平，其它平台静默）
+#[tauri::command]
+fn set_audio_beat(app: AppHandle, state: State<'_, audio_beat::AudioBeatState>, enabled: bool) {
+    audio_beat::set_enabled(&app, &state, enabled);
 }
 
 #[tauri::command]
@@ -2742,6 +2751,7 @@ pub fn run() {
             update_banner_open,
             paused_guard,
         })
+        .manage(audio_beat::AudioBeatState::default())
         .setup(move |app| {
             let handle = app.handle().clone();
             let s = settings_for_setup.lock().unwrap().clone();
@@ -2834,6 +2844,20 @@ pub fn run() {
 
             tray::setup_tray(&handle, &s)?;
             input_hook::start_global_hooks(handle.clone());
+
+            // 音频律动：上次开着就接着开
+            #[cfg(windows)]
+            if s.audio_beat {
+                let st = app.state::<audio_beat::AudioBeatState>();
+                audio_beat::set_enabled(&handle, &st, true);
+            }
+            // 多猫同屏：上次开着就把伙伴猫叫起来（建窗口必须异步，避免卡住事件循环）
+            if s.companion_cat {
+                let h = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = companion::set_companion_enabled(h, true).await;
+                });
+            }
             privacy::start_password_privacy_watcher(
                 handle.clone(),
                 settings_for_setup.clone(),
@@ -2939,6 +2963,9 @@ pub fn run() {
             trigger_gentle_demo,
             preview_scale,
             preview_key_sound,
+            set_audio_beat,
+            companion::set_companion_enabled,
+            companion::companion_typing,
             get_profile,
             get_shop,
             buy_shop_item,

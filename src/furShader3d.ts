@@ -467,7 +467,7 @@ export class FurShaderSystem {
         vec3 localNrm = normal;
 
         #ifdef CAT_BODY
-          const float HEAD_CY = 1.56;
+          const float HEAD_CY = 1.58;   // 与 catEngine3d.ts 的挂点轴心保持一致
           const float BODY_H = 1.98;
           const float W_HEAD = 0.8226517; // pow(smoothstep(0.14, 1.75, 1.56), 1.45)
           const float S_HEAD = 0.8588995; // smoothstep(0.18, 1.98, 1.56)

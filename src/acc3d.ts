@@ -1021,22 +1021,32 @@ function buildPartyHatFine(g: THREE.Group, ctx: Acc3DCtx, c1: string, c2: string
   const stripe = createAccMaterial(c2, { spec: 0.5, rough: 0.3 });
   const Z = ctx.zScale;
   const y0 = 0.300;
-  const H = 0.60;
-  const baseR = 0.375;
-
-  const cone = new THREE.ConeGeometry(baseR, H, 40, 1, true);
+  const H = 0.48;
+  // 帽口只比此处头半径略大一点：旧版硬编码 0.375 陷入头部，
+  // 但放大过头（+0.045）会让帽口比头还宽、盖住耳朵和整张脸。
+  // 取 +0.008 刚好骑在毛上；再用快速收窄的弧锥让上半身纤细，不像直筒罩住头。
+  const baseR = ctx.headRadius(y0) + 0.008;
+  // 弧锥轮廓：底部贴头、越往上收得越快（幂次 >1），接近真实派对帽的细长尖顶
+  const conePts: THREE.Vector2[] = [];
+  for (let i = 0; i <= 12; i += 1) {
+    const t = i / 12;
+    const r = Math.max(0.006, baseR * Math.pow(1 - t, 1.45));
+    conePts.push(new THREE.Vector2(r, t * H));
+  }
+  const cone = new THREE.LatheGeometry(conePts, 40);
+  cone.scale(1, 1, Z); // 猫头是扁的，锥身同步压扁，避免 3/4 角度侧面飘出
   const coneGrp = new THREE.Group();
   coneGrp.position.set(0, y0, 0);
-  coneGrp.add(place(make(cone, paper), [0, H * 0.5, 0]));
-  // 斜条纹：沿锥面绕三圈的细管
+  coneGrp.add(place(make(cone, paper), [0, 0, 0]));
+  // 斜条纹：沿锥面绕三圈的细管（半径跟随同一条弧锥曲线）
   for (let k = 0; k < 4; k += 1) {
     const pts: Array<[number, number, number]> = [];
     for (let i = 0; i <= 30; i += 1) {
       const t = i / 30;
       const a = t * Math.PI * 2.2 + k * 2.1;
-      const h = 0.06 + t * (H - 0.14);
-      const r = baseR * (1 - h / H) * 1.012;
-      pts.push([Math.sin(a) * r, h, Math.cos(a) * r]);
+      const h = 0.05 + t * (H - 0.12);
+      const r = Math.max(0.008, baseR * Math.pow(1 - h / H, 1.45)) * 1.02;
+      pts.push([Math.sin(a) * r, h, Math.cos(a) * r * Z]);
     }
     coneGrp.add(seamTube(pts, 0.0085, 0.0085, stripe, 36, 5));
   }
@@ -1054,8 +1064,8 @@ function buildPartyHatFine(g: THREE.Group, ctx: Acc3DCtx, c1: string, c2: string
         taperTube(
           [
             [s2 * (baseR - 0.02), y0 + 0.01, 0.06],
-            [s2 * 0.34, y0 - 0.16, 0.16],
-            [s2 * 0.18, y0 - 0.30, 0.20],
+            [s2 * (baseR * 0.72), y0 - 0.16, 0.16],
+            [s2 * (baseR * 0.40), y0 - 0.30, 0.20],
           ],
           0.007,
           0.006,

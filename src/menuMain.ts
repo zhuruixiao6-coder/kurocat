@@ -11,7 +11,8 @@ import {
   SLOT_LABEL,
   currentWeek,
   itemById,
-  releasedItems,
+  releasedItemsForShop,
+  isAlias,
   upcomingCount,
   type CatalogItem,
 } from './catalog';
@@ -56,6 +57,9 @@ interface AppSettings {
   keySoundVolume?: number;
   keySoundStyle?: string;
   keySoundPack?: string;
+  statusWidget?: boolean;
+  audioBeat?: boolean;
+  companionCat?: boolean;
 }
 
 interface UpdateInfo {
@@ -99,8 +103,7 @@ let settings: AppSettings = {
   idlePlay: true,
   idlePlaySec: 30,
   walkMode: 'off',
-  soundEnabled: true,
-  autostart: false,
+  soundEnabled: true,  autostart: false,
   catBreed: 'black',
   mcpEnabled: true,
   mcpPort: 27420,
@@ -124,6 +127,9 @@ let settings: AppSettings = {
   renderMode: '3d',
   collarColor: 'none',
   headphoneMode: 'off',
+  statusWidget: false,
+  audioBeat: false,
+  companionCat: false,
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
@@ -835,7 +841,7 @@ function renderShop(): void {
   }
 
   const week = currentWeek();
-  const released = releasedItems(week);
+  const released = releasedItemsForShop(week);
   if (shopWeekEl) {
     const fresh = released.filter((item) => item.week === week).length;
     shopWeekEl.textContent =
@@ -847,7 +853,10 @@ function renderShop(): void {
   const owned = new Set(fishProfile?.owned ?? []);
   const equippedIds = new Set(Object.values(fishProfile?.equipped ?? {}));
   const pool = shopPreviewAll
-    ? CATALOG.filter((item) => item.slot !== 'fx' || shopFilter === 'fx' || shopFilter === 'all')
+    ? CATALOG.filter(
+        (item) =>
+          !isAlias(item.id) && (item.slot !== 'fx' || shopFilter === 'fx' || shopFilter === 'all'),
+      )
     : released;
   const visible = pool.filter((item) => shopFilter === 'all' || item.slot === shopFilter);
   if (visible.length === 0) {
@@ -1075,6 +1084,9 @@ function syncUI(): void {
   setCheck('chk-top', settings.alwaysOnTop);
   setCheck('chk-autostart', settings.autostart);
   setCheck('chk-mcp', settings.mcpEnabled);
+  setCheck('chk-status-widget', settings.statusWidget === true);
+  setCheck('chk-audio-beat', settings.audioBeat === true);
+  setCheck('chk-companion', settings.companionCat === true);
   setCheck('chk-obs', Boolean(settings.obsEnabled));
   setCheck('chk-obs-hide', Boolean(settings.obsEnabled && settings.obsHidePet));
 
@@ -1735,6 +1747,15 @@ async function bootstrap(): Promise<void> {
         break;
       case 'toggle-mcp':
         void applySettingsPatch({ mcpEnabled: !settings.mcpEnabled });
+        break;
+      case 'toggle-status-widget':
+        void applySettingsPatch({ statusWidget: !(settings.statusWidget === true) });
+        break;
+      case 'toggle-audio-beat':
+        void applySettingsPatch({ audioBeat: !(settings.audioBeat === true) });
+        break;
+      case 'toggle-companion':
+        void applySettingsPatch({ companionCat: !(settings.companionCat === true) });
         break;
       case 'copy-mcp':
         void copyMcpConfig();

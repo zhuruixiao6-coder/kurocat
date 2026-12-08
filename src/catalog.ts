@@ -57,6 +57,55 @@ export function releasedItems(week = currentWeek()): CatalogItem[] {
   return CATALOG.filter((item) => item.week <= week);
 }
 
+/**
+ * 同源商品去重：v5.3 扩容时的「编号 id」是老批次「语义 id」的重复定义
+ * （同名 + 同 shape + 同 slot + 同配色）。商店只展示主 id，别名 id 仍保留在
+ * BY_ID 中，确保老玩家已购/已装备的 id 不会失效。
+ */
+const DUPLICATE_ALIAS: Record<string, string> = {
+  acc_back_01_1: 'acc_back_angelwings',
+  acc_back_02_1: 'acc_back_devilwings',
+  acc_back_03_1: 'acc_back_butterfly',
+  acc_back_06_1: 'acc_back_backpack',
+  acc_back_08_1: 'acc_back_cape',
+  acc_face_01_1: 'acc_face_round',
+  acc_face_02_1: 'acc_face_heartshades',
+  acc_face_03_1: 'acc_face_goggles',
+  acc_face_04_1: 'acc_face_eyepatch',
+  acc_face_05_1: 'acc_face_mask',
+  acc_face_06_1: 'acc_face_blush',
+  acc_face_07_1: 'acc_face_pixelshades',
+  acc_floor_01_1: 'acc_floor_cushion',
+  acc_head_01_1: 'acc_head_baseball',
+  acc_head_02_1: 'acc_head_beanie',
+  acc_head_03_1: 'acc_head_witch',
+  acc_head_04_1: 'acc_head_chef',
+  acc_head_06_1: 'acc_head_catear',
+  acc_head_07_1: 'acc_head_antler',
+  acc_head_08_1: 'acc_head_party',
+  acc_head_09_1: 'acc_head_crown',
+  acc_head_10_1: 'acc_head_nightcap',
+  acc_neck_01_1: 'acc_neck_bell',
+  acc_neck_02_1: 'acc_neck_bowtie',
+  acc_neck_03_1: 'acc_neck_plaidscarf',
+  acc_paw_01_1: 'acc_paw_socks',
+  acc_paw_02_1: 'acc_paw_boots',
+  acc_prop_01_1: 'acc_prop_fishsnack',
+  acc_prop_02_1: 'acc_prop_coffee',
+  acc_prop_03_1: 'acc_prop_book',
+  acc_prop_04_1: 'acc_prop_yarn',
+  acc_prop_05_1: 'acc_prop_umbrella',
+};
+
+export function isAlias(id: string): boolean {
+  return id in DUPLICATE_ALIAS;
+}
+
+/** 商店列表用：过滤掉重复别名，只留主商品 */
+export function releasedItemsForShop(week = currentWeek()): CatalogItem[] {
+  return releasedItems(week).filter((item) => !isAlias(item.id));
+}
+
 export function upcomingCount(week = currentWeek()): number {
   return CATALOG.filter((item) => item.week > week).length;
 }

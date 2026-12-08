@@ -273,6 +273,12 @@ pub struct AppSettings {
     pub collar_color: String,
     #[serde(default = "default_headphone_mode")]
     pub headphone_mode: String,
+    #[serde(default)]
+    pub status_widget: bool,
+    #[serde(default)]
+    pub audio_beat: bool,
+    #[serde(default)]
+    pub companion_cat: bool,
 }
 
 impl Default for AppSettings {
@@ -321,6 +327,9 @@ impl Default for AppSettings {
             render_mode: default_render_mode(),
             collar_color: default_collar_color(),
             headphone_mode: default_headphone_mode(),
+            status_widget: false,
+            audio_beat: false,
+            companion_cat: false,
         }
     }
 }

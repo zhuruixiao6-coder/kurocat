@@ -1639,3 +1639,47 @@ html.win7-ulw-mode .fish-bubble::after {
   border-radius: 5px; padding: 2px 8px; font-size: 11px; cursor: pointer;
 }
 .kb-swatch-collapse:hover { background: rgba(255,255,255,.18); }
+
+/* ---- 头顶状态挂件（时钟 / 日期 / 今日按键 / 键速）---- */
+.status-widget {
+  position: fixed;
+  top: 2px;
+  left: 50%;
+  z-index: 41;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border-radius: 10px;
+  background: rgba(18, 20, 26, 0.9);
+  border: 1px solid rgba(200, 245, 56, 0.22);
+  color: #e9ecf2;
+  font-size: 11px;
+  line-height: 1.15;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -4px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.3);
+  font-variant-numeric: tabular-nums;
+}
+.status-widget.show { opacity: 1; transform: translate(-50%, 0); }
+.status-widget .sw-clock {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #c8f538;
+  letter-spacing: 0.4px;
+}
+.status-widget .sw-sep {
+  width: 1px;
+  height: 10px;
+  background: rgba(255, 255, 255, 0.18);
+}
+.status-widget b { font-weight: 800; color: #fff; }
+.status-widget .sw-muted { opacity: 0.62; }
+
+/* 状态挂件开启时，打字气泡下移让位 */
+body.status-widget-on .fish-bubble { top: 30px; }
+

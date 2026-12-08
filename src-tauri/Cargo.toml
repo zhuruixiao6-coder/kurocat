@@ -1,6 +1,6 @@
 [package]
 name = "kuro-cat-pet"
-version = "5.9.40"
+version = "5.9.44"
 description = "Cross-platform desktop cat typing & mouse companion for Windows and macOS"
 authors = ["zhuruixiao6-coder"]
 edition = "2021"
@@ -47,6 +47,8 @@ windows-sys = { version = "0.59", features = [
 ] }
 windows = { version = "0.58", features = [
   "Win32_Foundation",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
   "Win32_System_Com",
   "Win32_UI_Accessibility",
 ] }

@@ -70,6 +70,9 @@ interface AppSettings {
   renderMode?: DesktopRenderMode;
   collarColor?: CollarColorId;
   headphoneMode?: HeadphoneMode;
+  statusWidget?: boolean;
+  audioBeat?: boolean;
+  companionCat?: boolean;
 }
 
 type InputEvent =
@@ -191,6 +194,9 @@ let settings: AppSettings = {
   renderMode: '3d',
   collarColor: 'none',
   headphoneMode: 'off',
+  statusWidget: false,
+  audioBeat: false,
+  companionCat: false,
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
@@ -301,6 +307,70 @@ const tailPickerBarEl = document.getElementById('tail-picker-bar') as HTMLDivEle
 const fishBubbleEl = document.getElementById('fish-bubble') as HTMLDivElement | null;
 const bubbleTodayEl = document.getElementById('bubble-today') as HTMLElement | null;
 const bubbleFishEl = document.getElementById('bubble-fish') as HTMLElement | null;
+
+// ---- 头顶状态挂件 ----
+const statusWidgetEl = document.getElementById('status-widget') as HTMLDivElement | null;
+const swClockEl = document.getElementById('sw-clock') as HTMLElement | null;
+const swDateEl = document.getElementById('sw-date') as HTMLElement | null;
+const swKeysEl = document.getElementById('sw-keys') as HTMLElement | null;
+const swRateEl = document.getElementById('sw-rate') as HTMLElement | null;
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+let swKeyStamps: number[] = [];
+
+function markStatusKey(): void {
+  if (!settings.statusWidget) return;
+  swKeyStamps.push(performance.now());
+  if (swKeyStamps.length > 400) swKeyStamps.splice(0, 120);
+}
+
+function renderStatusWidget(): void {
+  if (!statusWidgetEl) return;
+  const on = Boolean(settings.statusWidget);
+  statusWidgetEl.classList.toggle('show', on);
+  document.body.classList.toggle('status-widget-on', on);
+  if (!on) return;
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mi = String(now.getMinutes()).padStart(2, '0');
+  if (swClockEl) swClockEl.textContent = `${hh}:${mi}`;
+  if (swDateEl) {
+    swDateEl.textContent = `${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${WEEKDAYS[now.getDay()]}`;
+  }
+  if (swKeysEl) swKeysEl.textContent = formatCount(fishProfile?.todayKeys ?? 0);
+  if (swRateEl) {
+    const cutoff = performance.now() - 60_000;
+    swKeyStamps = swKeyStamps.filter((t) => t >= cutoff);
+    swRateEl.textContent = String(swKeyStamps.length);
+  }
+}
+
+window.setInterval(renderStatusWidget, 500);
+
+// ---- 音频律动 / 多猫同屏 的开关同步 ----
+let audioBeatRunning = false;
+function syncAudioBeat(): void {
+  const on = Boolean(settings.audioBeat);
+  if (on === audioBeatRunning) return;
+  audioBeatRunning = on;
+  void invoke('set_audio_beat', { enabled: on }).catch(() => {});
+}
+
+let companionRunning = false;
+function syncCompanionCat(): void {
+  const on = Boolean(settings.companionCat);
+  if (on === companionRunning) return;
+  companionRunning = on;
+  void invoke('set_companion_enabled', { enabled: on }).catch(() => {});
+}
+
+let companionKeyCounter = 0;
+function companionKeyTick(): void {
+  if (!companionRunning) return;
+  companionKeyCounter += 1;
+  if (companionKeyCounter % 6 !== 0) return;
+  void invoke('companion_typing').catch(() => {});
+}
+
 const tailPickerTitleEl = document.getElementById('tail-picker-title') as HTMLSpanElement;
 const tailPresetButtons = tailPickerBarEl.querySelectorAll<HTMLButtonElement>('.tail-picker-presets [data-tailpreset]');
 const btnTailDoneEl = document.getElementById('btn-tail-done') as HTMLButtonElement;
@@ -1293,6 +1363,9 @@ async function bootstrap(): Promise<void> {
       );
     }
     syncMenuUI();
+    renderStatusWidget();
+    syncAudioBeat();
+    syncCompanionCat();
     if (prevLock !== null && prevLock !== settings.clickThroughLocked) {
       if (settings.clickThroughLocked) {
         showUpdateToast(formatLockedToastText(false), {
@@ -1318,6 +1391,12 @@ async function bootstrap(): Promise<void> {
 
   await listen('kuro-gentle-demo', () => {
     engine3d?.playGentleSequence();
+  });
+
+  await listen<{ level: number; beat: boolean }>('kuro-audio-beat', (ev) => {
+    const p = ev.payload;
+    if (!p) return;
+    engine3d?.setAudioPulse(Number(p.level) || 0, Boolean(p.beat));
   });
   await listen('kuro-open-tail-picker', () => {
     void openTailPicker();
@@ -1403,6 +1482,10 @@ async function bootstrap(): Promise<void> {
         }
         if (!p.repeat && !privacyActive) catAudio.playKey(p.vk);
         if (!p.repeat) accOverlay?.notifyKey();
+        if (!p.repeat) {
+          markStatusKey();
+          companionKeyTick();
+        }
         if (active3d && engine3d) engine3d.onKeyDown(p.vk, p.repeat);
         else engine.onKeyDown(p.vk, p.repeat);
         break;
@@ -1658,6 +1741,15 @@ async function bootstrap(): Promise<void> {
         break;
       case 'toggle-mcp':
         void applySettingsPatch({ mcpEnabled: !settings.mcpEnabled });
+        break;
+      case 'toggle-status-widget':
+        void applySettingsPatch({ statusWidget: !settings.statusWidget });
+        break;
+      case 'toggle-audio-beat':
+        void applySettingsPatch({ audioBeat: !settings.audioBeat });
+        break;
+      case 'toggle-companion':
+        void applySettingsPatch({ companionCat: !settings.companionCat });
         break;
       case 'copy-mcp':
         void copyMcpConfig();
